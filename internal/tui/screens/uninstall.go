@@ -44,6 +44,11 @@ func UninstallModeOptions() []UninstallModeOption {
 			Label:       "Full Uninstall + Clean Install",
 			Description: "Remove all configuration, then re-sync all managed assets from scratch",
 		},
+		{
+			Mode:        model.UninstallModeOpenCodePlugins,
+			Label:       "Uninstall OpenCode Community Plugins",
+			Description: "Remove community TUI plugins previously registered from the plugin catalog",
+		},
 	}
 }
 

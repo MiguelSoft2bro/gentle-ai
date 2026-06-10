@@ -175,7 +175,7 @@ type AgentBuilderInstallDoneMsg struct {
 	Err     error
 }
 
-type OpenCodePluginRegistrationDoneMsg struct {
+type OpenCodePluginOperationDoneMsg struct {
 	Results []opencodeplugin.Result
 	Err     error
 }
@@ -460,10 +460,13 @@ type Model struct {
 	// OpenCodePluginsStandalone is true when ScreenOpenCodePlugins was opened
 	// from the main menu shortcut instead of the full installation flow.
 	OpenCodePluginsStandalone bool
+	// OpenCodePluginUninstall flips the standalone plugin flow into uninstall mode.
+	OpenCodePluginUninstall bool
 
 	// OpenCodePluginRegistrationResults and Err hold the dedicated shortcut result.
 	OpenCodePluginRegistrationResults []opencodeplugin.Result
 	OpenCodePluginRegistrationErr     error
+	OpenCodePluginSelectionCount      int
 }
 
 // NewModel constructs the initial TUI model for the given detection result.
@@ -615,7 +618,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setScreen(ScreenAgentBuilderComplete)
 		}
 		return m, nil
-	case OpenCodePluginRegistrationDoneMsg:
+	case OpenCodePluginOperationDoneMsg:
 		m.OperationRunning = false
 		m.OpenCodePluginRegistrationResults = msg.Results
 		m.OpenCodePluginRegistrationErr = msg.Err
@@ -854,9 +857,9 @@ func (m Model) View() string {
 	case ScreenStrictTDD:
 		return screens.RenderStrictTDD(m.Selection.StrictTDD, m.Cursor)
 	case ScreenOpenCodePlugins:
-		return screens.RenderOpenCodePlugins(m.Selection.OpenCodePlugins, m.Cursor)
+		return screens.RenderOpenCodePlugins(m.Selection.OpenCodePlugins, m.Cursor, m.OpenCodePluginUninstall)
 	case ScreenOpenCodePluginResult:
-		return screens.RenderOpenCodePluginResult(m.OpenCodePluginRegistrationResults, m.OpenCodePluginRegistrationErr)
+		return screens.RenderOpenCodePluginResult(m.OpenCodePluginRegistrationResults, m.OpenCodePluginRegistrationErr, m.OpenCodePluginUninstall, m.OpenCodePluginSelectionCount)
 	case ScreenModelPicker:
 		return screens.RenderModelPicker(m.Selection.ModelAssignments, m.ModelPicker, m.Cursor)
 	case ScreenDependencyTree:
@@ -1301,8 +1304,10 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 			next := 6
 			if m.Cursor == next {
 				m.OpenCodePluginsStandalone = true
+				m.OpenCodePluginUninstall = false
 				m.OpenCodePluginRegistrationResults = nil
 				m.OpenCodePluginRegistrationErr = nil
+				m.OpenCodePluginSelectionCount = 0
 				m.Selection.OpenCodePlugins = nil
 				m.setScreen(ScreenOpenCodePlugins)
 				return m, nil
@@ -1342,6 +1347,14 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 			switch m.UninstallMode {
 			case model.UninstallModePartial:
 				m.setScreen(ScreenUninstall)
+			case model.UninstallModeOpenCodePlugins:
+				m.OpenCodePluginsStandalone = true
+				m.OpenCodePluginUninstall = true
+				m.OpenCodePluginRegistrationResults = nil
+				m.OpenCodePluginRegistrationErr = nil
+				m.OpenCodePluginSelectionCount = 0
+				m.Selection.OpenCodePlugins = nil
+				m.setScreen(ScreenOpenCodePlugins)
 			case model.UninstallModeFull, model.UninstallModeFullRemove, model.UninstallModeCleanInstall:
 				// Populate all agents and all components for full uninstall
 				allAgents := screens.UninstallAgentOptions()
@@ -1915,10 +1928,15 @@ func (m Model) confirmSelection() (tea.Model, tea.Cmd) {
 	case ScreenOpenCodePlugins:
 		return m.confirmOpenCodePlugins()
 	case ScreenOpenCodePluginResult:
+		if m.OperationRunning {
+			return m, nil
+		}
 		m.OpenCodePluginsStandalone = false
+		m.OpenCodePluginUninstall = false
 		m.Selection.OpenCodePlugins = nil
 		m.OpenCodePluginRegistrationResults = nil
 		m.OpenCodePluginRegistrationErr = nil
+		m.OpenCodePluginSelectionCount = 0
 		m.setScreen(ScreenWelcome)
 		return m, nil
 	case ScreenDependencyTree:
@@ -2307,19 +2325,28 @@ func (m Model) startSync(overrides *model.SyncOverrides) tea.Cmd {
 	}
 }
 
-func (m Model) startOpenCodePluginRegistration() tea.Cmd {
+func (m Model) startOpenCodePluginOperation() tea.Cmd {
 	plugins := append([]model.OpenCodeCommunityPluginID(nil), m.Selection.OpenCodePlugins...)
 	home := homeDir()
+	uninstall := m.OpenCodePluginUninstall
 	return func() tea.Msg {
 		results := make([]opencodeplugin.Result, 0, len(plugins))
 		for _, plugin := range plugins {
-			result, err := opencodeplugin.Install(home, plugin)
+			var (
+				result opencodeplugin.Result
+				err    error
+			)
+			if uninstall {
+				result, err = opencodeplugin.Uninstall(home, plugin)
+			} else {
+				result, err = opencodeplugin.Install(home, plugin)
+			}
 			if err != nil {
-				return OpenCodePluginRegistrationDoneMsg{Results: results, Err: err}
+				return OpenCodePluginOperationDoneMsg{Results: results, Err: err}
 			}
 			results = append(results, result)
 		}
-		return OpenCodePluginRegistrationDoneMsg{Results: results}
+		return OpenCodePluginOperationDoneMsg{Results: results}
 	}
 }
 
@@ -2514,9 +2541,11 @@ func (m Model) goBack() Model {
 
 	if m.Screen == ScreenOpenCodePluginResult {
 		m.OpenCodePluginsStandalone = false
+		m.OpenCodePluginUninstall = false
 		m.Selection.OpenCodePlugins = nil
 		m.OpenCodePluginRegistrationResults = nil
 		m.OpenCodePluginRegistrationErr = nil
+		m.OpenCodePluginSelectionCount = 0
 		m.setScreen(ScreenWelcome)
 		return m
 	}
@@ -3167,12 +3196,13 @@ func (m Model) confirmOpenCodePlugins() (tea.Model, tea.Cmd) {
 		if m.OpenCodePluginsStandalone {
 			m.OpenCodePluginRegistrationResults = nil
 			m.OpenCodePluginRegistrationErr = nil
+			m.OpenCodePluginSelectionCount = len(m.Selection.OpenCodePlugins)
 			m.OperationRunning = len(m.Selection.OpenCodePlugins) > 0
 			m.setScreen(ScreenOpenCodePluginResult)
 			if len(m.Selection.OpenCodePlugins) == 0 {
 				return m, nil
 			}
-			return m, m.startOpenCodePluginRegistration()
+			return m, m.startOpenCodePluginOperation()
 		}
 		return m.continueAfterOpenCodePlugins(), nil
 	default:
@@ -3184,6 +3214,7 @@ func (m Model) continueAfterOpenCodePlugins() Model {
 	if m.OpenCodePluginsStandalone {
 		m.OpenCodePluginRegistrationResults = nil
 		m.OpenCodePluginRegistrationErr = nil
+		m.OpenCodePluginSelectionCount = 0
 		m.setScreen(ScreenOpenCodePluginResult)
 		return m
 	}
@@ -3208,9 +3239,11 @@ func (m Model) continueAfterOpenCodePlugins() Model {
 func (m Model) goBackFromOpenCodePlugins() Model {
 	if m.OpenCodePluginsStandalone {
 		m.OpenCodePluginsStandalone = false
+		m.OpenCodePluginUninstall = false
 		m.Selection.OpenCodePlugins = nil
 		m.OpenCodePluginRegistrationResults = nil
 		m.OpenCodePluginRegistrationErr = nil
+		m.OpenCodePluginSelectionCount = 0
 		m.setScreen(ScreenWelcome)
 		return m
 	}
@@ -3228,11 +3261,21 @@ func (m Model) goBackFromOpenCodePlugins() Model {
 }
 
 func opencodepluginDefinitions() []model.OpenCodeCommunityPluginID {
-	return []model.OpenCodeCommunityPluginID{model.OpenCodePluginSubAgentStatusline, model.OpenCodePluginSDDEngramManage}
+	defs := opencodeplugin.Definitions()
+	out := make([]model.OpenCodeCommunityPluginID, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, def.ID)
+	}
+	return out
 }
 
 func opencodepluginRepoURLs() []string {
-	return []string{"https://github.com/Joaquinvesapa/sub-agent-statusline", "https://github.com/j0k3r-dev-rgl/sdd-engram-plugin"}
+	defs := opencodeplugin.Definitions()
+	out := make([]string, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, def.RepoURL)
+	}
+	return out
 }
 
 func openBrowserCmd(url string) tea.Cmd {

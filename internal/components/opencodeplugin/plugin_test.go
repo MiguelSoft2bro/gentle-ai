@@ -150,3 +150,59 @@ func TestInstallGentleLogoWritesLocalTUIPluginAndRegistersAbsolutePath(t *testin
 		t.Fatalf("plugin registration = %#v, want absolute %q", root.Plugin, pluginPath)
 	}
 }
+
+func TestUninstallRemovesCommunityPluginFromOpenCodeState(t *testing.T) {
+	home := t.TempDir()
+	configDir := filepath.Join(home, ".config", "opencode")
+	pkgDir := filepath.Join(configDir, "node_modules", "opencode-subagent-statusline")
+	cacheDir := filepath.Join(home, ".cache", "opencode", "packages", "opencode-subagent-statusline@latest")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "tui.json"), []byte(`{"plugin":["opencode-subagent-statusline","existing-plugin"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "package.json"), []byte(`{"dependencies":{"opencode-subagent-statusline":"^1.2.3","other":"^1.0.0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Uninstall(home, model.OpenCodePluginSubAgentStatusline)
+	if err != nil {
+		t.Fatalf("Uninstall() error = %v", err)
+	}
+	if !result.Changed {
+		t.Fatal("Uninstall() changed = false, want true")
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "tui.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "opencode-subagent-statusline") {
+		t.Fatalf("tui.json still contains plugin registration: %s", data)
+	}
+	if !strings.Contains(string(data), "existing-plugin") {
+		t.Fatalf("tui.json should preserve unrelated plugins: %s", data)
+	}
+
+	pkgJSON, err := os.ReadFile(filepath.Join(configDir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(pkgJSON), "opencode-subagent-statusline") {
+		t.Fatalf("package.json still contains plugin dependency: %s", pkgJSON)
+	}
+	if !strings.Contains(string(pkgJSON), "other") {
+		t.Fatalf("package.json should preserve unrelated dependencies: %s", pkgJSON)
+	}
+
+	if _, err := os.Stat(pkgDir); !os.IsNotExist(err) {
+		t.Fatalf("node_modules plugin dir should be removed; stat err = %v", err)
+	}
+	if _, err := os.Stat(cacheDir); !os.IsNotExist(err) {
+		t.Fatalf("plugin cache dir should be removed; stat err = %v", err)
+	}
+}

@@ -9,11 +9,17 @@ import (
 	"github.com/gentleman-programming/gentle-ai/internal/tui/styles"
 )
 
-func RenderOpenCodePlugins(selected []model.OpenCodeCommunityPluginID, cursor int) string {
+func RenderOpenCodePlugins(selected []model.OpenCodeCommunityPluginID, cursor int, uninstall bool) string {
 	var b strings.Builder
-	b.WriteString(styles.TitleStyle.Render("Optional OpenCode Community Plugins"))
-	b.WriteString("\n\n")
-	b.WriteString(styles.SubtextStyle.Render("Install community TUI plugins now, or open their repos first to review them."))
+	if uninstall {
+		b.WriteString(styles.TitleStyle.Render("Uninstall OpenCode Community Plugins"))
+		b.WriteString("\n\n")
+		b.WriteString(styles.SubtextStyle.Render("Select community TUI plugins to unregister and clean up from OpenCode."))
+	} else {
+		b.WriteString(styles.TitleStyle.Render("Optional OpenCode Community Plugins"))
+		b.WriteString("\n\n")
+		b.WriteString(styles.SubtextStyle.Render("Install community TUI plugins now, or open their repos first to review them."))
+	}
 	b.WriteString("\n\n")
 
 	defs := opencodeplugin.Definitions()

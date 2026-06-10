@@ -8,18 +8,36 @@ import (
 	"github.com/gentleman-programming/gentle-ai/internal/tui/styles"
 )
 
-func RenderOpenCodePluginResult(results []opencodeplugin.Result, err error) string {
+func RenderOpenCodePluginResult(results []opencodeplugin.Result, err error, uninstall bool, selectedCount int) string {
 	var b strings.Builder
 
 	b.WriteString(styles.TitleStyle.Render("OpenCode Community Plugins"))
 	b.WriteString("\n\n")
 
+	actionLabel := "registration"
+	successLabel := "registered"
+	fileLabel := "Updated: "
+	summaryLabel := "updated"
+	if uninstall {
+		actionLabel = "uninstall"
+		successLabel = "uninstalled"
+		fileLabel = "Removed/updated: "
+		summaryLabel = "removed"
+	}
+
+	completed := len(results)
+	if selectedCount == 0 {
+		selectedCount = completed
+	}
+
 	if err != nil {
-		b.WriteString(styles.ErrorStyle.Render("Plugin registration failed"))
+		b.WriteString(styles.ErrorStyle.Render(fmt.Sprintf("Plugin %s failed", actionLabel)))
 		b.WriteString("\n")
 		b.WriteString(styles.SubtextStyle.Render(err.Error()))
+		b.WriteString("\n")
+		b.WriteString(styles.SubtextStyle.Render(fmt.Sprintf("%d selected, %d completed before failure.", selectedCount, completed)))
 		b.WriteString("\n\n")
-	} else if len(results) == 0 {
+	} else if selectedCount == 0 {
 		b.WriteString(styles.WarningStyle.Render("No plugins selected."))
 		b.WriteString("\n\n")
 	} else {
@@ -34,12 +52,12 @@ func RenderOpenCodePluginResult(results []opencodeplugin.Result, err error) stri
 			}
 		}
 
-		b.WriteString(styles.SuccessStyle.Render("✓ OpenCode community plugins registered"))
+		b.WriteString(styles.SuccessStyle.Render(fmt.Sprintf("✓ OpenCode community plugins %s", successLabel)))
 		b.WriteString("\n")
-		b.WriteString(styles.SubtextStyle.Render(fmt.Sprintf("%d selected, %d updated. Restart/reload OpenCode so it refreshes plugins.", len(results), changed)))
+		b.WriteString(styles.SubtextStyle.Render(fmt.Sprintf("%d selected, %d %s. Restart/reload OpenCode so it refreshes plugins.", selectedCount, changed, summaryLabel)))
 		b.WriteString("\n")
 		for file := range files {
-			b.WriteString(styles.SubtextStyle.Render("Updated: " + file))
+			b.WriteString(styles.SubtextStyle.Render(fileLabel + file))
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")

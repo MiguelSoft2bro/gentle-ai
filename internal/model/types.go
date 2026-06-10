@@ -50,10 +50,11 @@ const (
 type UninstallMode string
 
 const (
-	UninstallModePartial      UninstallMode = "partial"
-	UninstallModeFull         UninstallMode = "full"
-	UninstallModeFullRemove   UninstallMode = "full-remove"
-	UninstallModeCleanInstall UninstallMode = "clean-install"
+	UninstallModePartial         UninstallMode = "partial"
+	UninstallModeFull            UninstallMode = "full"
+	UninstallModeFullRemove      UninstallMode = "full-remove"
+	UninstallModeCleanInstall    UninstallMode = "clean-install"
+	UninstallModeOpenCodePlugins UninstallMode = "opencode-plugins"
 )
 
 type EngramUninstallScope string

@@ -1277,9 +1277,9 @@ func TestStandaloneOpenCodePluginsContinueRegistersSelectedPlugins(t *testing.T)
 	}
 
 	msg := cmd()
-	done, ok := msg.(OpenCodePluginRegistrationDoneMsg)
+	done, ok := msg.(OpenCodePluginOperationDoneMsg)
 	if !ok {
-		t.Fatalf("message = %T, want OpenCodePluginRegistrationDoneMsg", msg)
+		t.Fatalf("message = %T, want OpenCodePluginOperationDoneMsg", msg)
 	}
 	if done.Err != nil {
 		t.Fatalf("registration error = %v", done.Err)
@@ -1323,6 +1323,126 @@ func TestStandaloneOpenCodePluginsResultEnterReturnsToWelcome(t *testing.T) {
 	}
 	if len(state.Selection.OpenCodePlugins) != 0 {
 		t.Fatalf("selection should reset after standalone flow, got %v", state.Selection.OpenCodePlugins)
+	}
+}
+
+func TestUninstallModeScreen_OpenCodePluginsNavigatesToStandalonePluginRemoval(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenUninstallMode
+	m.Cursor = 4 // Uninstall OpenCode Community Plugins option
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if state.Screen != ScreenOpenCodePlugins {
+		t.Fatalf("screen = %v, want %v", state.Screen, ScreenOpenCodePlugins)
+	}
+	if !state.OpenCodePluginsStandalone {
+		t.Fatal("expected standalone OpenCode plugin mode")
+	}
+	if !state.OpenCodePluginUninstall {
+		t.Fatal("expected OpenCode plugin uninstall mode")
+	}
+	if state.UninstallMode != model.UninstallModeOpenCodePlugins {
+		t.Fatalf("UninstallMode = %v, want %v", state.UninstallMode, model.UninstallModeOpenCodePlugins)
+	}
+}
+
+func TestOpenCodePluginResultEnterBlockedWhileOperationRunning(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenOpenCodePluginResult
+	m.OperationRunning = true
+	m.OpenCodePluginsStandalone = true
+	m.OpenCodePluginUninstall = true
+	m.OpenCodePluginSelectionCount = 2
+	m.Selection.OpenCodePlugins = []model.OpenCodeCommunityPluginID{model.OpenCodePluginSubAgentStatusline}
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if state.Screen != ScreenOpenCodePluginResult {
+		t.Fatalf("screen = %v, want %v", state.Screen, ScreenOpenCodePluginResult)
+	}
+	if !state.OperationRunning {
+		t.Fatal("operation should remain running")
+	}
+	if !state.OpenCodePluginUninstall {
+		t.Fatal("uninstall flag should not reset while operation is running")
+	}
+	if state.OpenCodePluginSelectionCount != 2 {
+		t.Fatalf("OpenCodePluginSelectionCount = %d, want 2", state.OpenCodePluginSelectionCount)
+	}
+}
+
+func TestStandaloneOpenCodePluginOperationCapturesSelectionCount(t *testing.T) {
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenOpenCodePlugins
+	m.OpenCodePluginsStandalone = true
+	m.OpenCodePluginUninstall = true
+	m.Selection.OpenCodePlugins = []model.OpenCodeCommunityPluginID{
+		model.OpenCodePluginSubAgentStatusline,
+		model.OpenCodePluginSDDEngramManage,
+	}
+	m.Cursor = len(opencodepluginDefinitions()) * 2
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+
+	if state.OpenCodePluginSelectionCount != 2 {
+		t.Fatalf("OpenCodePluginSelectionCount = %d, want 2", state.OpenCodePluginSelectionCount)
+	}
+}
+
+func TestStandaloneOpenCodePluginUninstallContinueRemovesSelectedPlugins(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	configDir := filepath.Join(home, ".config", "opencode")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "tui.json"), []byte(`{"plugin":["opencode-subagent-statusline"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewModel(system.DetectionResult{}, "dev")
+	m.Screen = ScreenOpenCodePlugins
+	m.OpenCodePluginsStandalone = true
+	m.OpenCodePluginUninstall = true
+	m.Selection.OpenCodePlugins = []model.OpenCodeCommunityPluginID{model.OpenCodePluginSubAgentStatusline}
+	m.Cursor = len(opencodepluginDefinitions()) * 2
+
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	state := updated.(Model)
+	if state.Screen != ScreenOpenCodePluginResult {
+		t.Fatalf("screen = %v, want %v", state.Screen, ScreenOpenCodePluginResult)
+	}
+	if cmd == nil {
+		t.Fatal("expected unregister command")
+	}
+
+	msg := cmd()
+	done, ok := msg.(OpenCodePluginOperationDoneMsg)
+	if !ok {
+		t.Fatalf("message = %T, want OpenCodePluginOperationDoneMsg", msg)
+	}
+	if done.Err != nil {
+		t.Fatalf("uninstall error = %v", done.Err)
+	}
+	if len(done.Results) != 1 || !done.Results[0].Changed {
+		t.Fatalf("results = %#v, want one changed uninstall", done.Results)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "tui.json"))
+	if err != nil {
+		t.Fatalf("read tui.json: %v", err)
+	}
+	if strings.Contains(string(data), "opencode-subagent-statusline") {
+		t.Fatalf("tui.json still contains plugin registration: %s", data)
 	}
 }
 
